@@ -55,6 +55,8 @@ Each run prints a terminal summary, writes `gitsaga-<year>.html` and a local JSO
 | `--private` | Hide repository names and file paths throughout the report |
 | `--out <dir>` | Output directory (default: `./gitsaga-report`) |
 | `--no-open` | Do not open the browser automatically |
+| `--debug` | Serve a seed-data preview at `http://localhost:6014` for visual debugging (no GitHub calls) |
+| `--port <n>` | Debug preview port (default: 6014) |
 | `--help` | Show command-line help |
 
 Local mode accepts a single repository or a parent folder, which is scanned three levels deep for `.git` directories. `--author <regex>` and `--all` are available in local mode (see `--help`).
@@ -95,6 +97,7 @@ Requirements: Node.js 18 or newer. There are no runtime dependencies.
 npm test                                # run the unit tests
 node bin/gitsaga.js --help              # CLI reference
 node bin/gitsaga.js torvalds --json     # try the GitHub data path
+node bin/gitsaga.js --debug             # seed-data preview at http://localhost:6014 (offline, for visual debugging)
 ```
 
 ## License

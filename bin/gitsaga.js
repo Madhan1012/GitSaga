@@ -2,6 +2,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const http = require('node:http');
 const path = require('node:path');
 const { execFile, execFileSync } = require('node:child_process');
 const GitStats = require('../lib/stats.js');
@@ -22,6 +23,8 @@ function parseArgs(argv) {
     out: null,
     noOpen: false,
     private: false,
+    debug: false,
+    port: 6014,
     help: false,
   };
   const positional = [];
@@ -31,6 +34,9 @@ function parseArgs(argv) {
     else if (arg === '--all') opts.all = true;
     else if (arg === '--no-open') opts.noOpen = true;
     else if (arg === '--private') opts.private = true;
+    else if (arg === '--debug' || arg === '--seed') opts.debug = true;
+    else if (arg === '--port') { opts.port = Number(argv[++i]); }
+    else if (arg.startsWith('--port=')) opts.port = Number(arg.split('=')[1]);
     else if (arg === '-h' || arg === '--help') opts.help = true;
     else if (arg === '--local') {
       opts.mode = 'local';
@@ -70,6 +76,9 @@ function parseArgs(argv) {
   if (!Number.isInteger(opts.year) || opts.year < 2008 || opts.year > 2100) {
     throw new Error(`Invalid --year: ${opts.year}`);
   }
+  if (!Number.isInteger(opts.port) || opts.port < 1 || opts.port > 65535) {
+    throw new Error(`Invalid --port: ${opts.port}`);
+  }
   return opts;
 }
 
@@ -100,6 +109,9 @@ Options:
   --json               Print stats as JSON instead of opening the page
   --private            Hide repo names and file paths everywhere in the report
   --no-open            Don't auto-open the browser
+  --debug              Serve a seed-data preview on http://localhost:6014
+                       for visual debugging (no GitHub calls are made)
+  --port <n>           Debug preview port (default: 6014)
   -h, --help           Show this help
 
 GitHub mode reads the public GitHub API (exact contribution calendar with a
@@ -718,6 +730,182 @@ const fmtHour = (h) => {
 };
 const MONTH_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a += 0x6D2B79F5;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function buildSeedStats(opts) {
+  const year = opts.year;
+  const rand = mulberry32(20261209 + year);
+  const start = Date.UTC(year, 0, 1);
+  const daysInYear = Math.round((Date.UTC(year, 11, 31) - start) / 86400000) + 1;
+
+  const daily = [];
+  for (let i = 0; i < daysInYear; i += 1) {
+    const date = new Date(start + i * 86400000);
+    const weekday = date.getUTCDay();
+    const weekend = weekday === 0 || weekday === 6;
+    let count = Math.round((weekend ? 2 : 5) + Math.sin((i / daysInYear) * Math.PI * 2) * 2 + rand() * 9);
+    if (rand() < 0.16) count = 0;
+    if (i >= 120 && i <= 151) count = Math.max(count, 3);
+    if (i === 210) count = 47;
+    daily.push({ date: date.toISOString().slice(0, 10), count: Math.max(0, count) });
+  }
+
+  const sampleDates = [];
+  for (let i = 0; i < 240; i += 1) {
+    const day = Math.floor(rand() * daysInYear);
+    const roll = rand();
+    const hour = roll < 0.35 ? [22, 23, 0, 1, 2, 3, 4][Math.floor(rand() * 7)]
+      : roll < 0.55 ? 5 + Math.floor(rand() * 4)
+        : 9 + Math.floor(rand() * 10);
+    const minute = Math.floor(rand() * 60);
+    const date = new Date(start + day * 86400000).toISOString().slice(0, 10);
+    sampleDates.push(`${date}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00`);
+  }
+
+  const cal = GitStats.computeCalendar(daily);
+  const hours = GitStats.hourDistribution(sampleDates);
+  const timeEst = Local.estimateTime(sampleDates.map((date) => ({ date })));
+  const repoStats = [
+    { name: 'gitsaga', commits: 512, additions: 28410, deletions: 11240 },
+    { name: 'seed-api', commits: 231, additions: 12180, deletions: 4860 },
+    { name: 'dotfiles', commits: 118, additions: 4020, deletions: 2210 },
+    { name: 'weekend-game', commits: 33, additions: 3600, deletions: 1030 },
+  ];
+  const totalLines = repoStats.reduce((s, r) => s + r.additions + r.deletions, 0);
+  const languages = [
+    { name: 'TypeScript', bytes: 42000, percent: 42 },
+    { name: 'JavaScript', bytes: 23000, percent: 23 },
+    { name: 'Python', bytes: 15000, percent: 15 },
+    { name: 'Go', bytes: 12000, percent: 12 },
+    { name: 'Rust', bytes: 8000, percent: 8 },
+  ];
+  const nightSorted = sampleDates.filter((d) => {
+    const h = new Date(d).getHours();
+    return h >= 22 || h < 5;
+  }).sort();
+
+  const stats = {
+    source: 'seed',
+    user: {
+      login: 'saga-seed', name: 'Saga Seed', avatar: '', url: '', profileUrl: '',
+      bio: 'Seed data for visual debugging. No network calls are made in debug mode.',
+      followers: 1284, following: 96, publicRepos: 42, createdAt: '2019-04-01T00:00:00Z',
+      source: 'seed data',
+    },
+    accountAgeYears: 7,
+    year,
+    private: opts.private,
+    authorMode: 'Seed data (debug preview — no GitHub calls)',
+    reposScanned: repoStats.length,
+    warnings: [],
+    totalCommits: 894,
+    totalContributions: cal.total,
+    additions: 48210,
+    deletions: 19340,
+    netLines: 28870,
+    linesSampled: 0,
+    uniqueFiles: 312,
+    estimatedHours: timeEst.hours,
+    estimatedMinutes: timeEst.minutes,
+    sessions: timeEst.sessions,
+    activeDays: cal.activeDays,
+    longestStreak: cal.longestStreak,
+    bestDay: cal.bestDay,
+    bestMonth: cal.bestMonth,
+    months: cal.months,
+    weekdays: cal.weekdays,
+    bestWeekday: cal.bestWeekday,
+    weekendPercent: cal.weekendPercent,
+    daily: cal.daily,
+    languages,
+    languagesBasis: 'seed data',
+    commitTypes: [
+      { name: 'Feature', count: 412 }, { name: 'Fix', count: 238 },
+      { name: 'Refactor', count: 96 }, { name: 'Tests', count: 74 },
+      { name: 'Docs', count: 41 }, { name: 'Chore', count: 33 },
+    ],
+    favoriteWords: [
+      { word: 'parser', count: 88 }, { word: 'story', count: 71 },
+      { word: 'cache', count: 54 }, { word: 'theme', count: 37 },
+    ],
+    topFiles: [
+      { path: 'src/story/player.ts', touches: 64, lines: 5120 },
+      { path: 'src/data/github.ts', touches: 51, lines: 4330 },
+      { path: 'src/cards/share-card.ts', touches: 38, lines: 2960 },
+      { path: 'README.md', touches: 22, lines: 1180 },
+    ],
+    repoStats,
+    pullRequestsMerged: 176,
+    pullRequestsCreated: 231,
+    issuesCreated: 89,
+    issuesClosed: 64,
+    reviews: 143,
+    totalStars: 2841,
+    publicRepos: 42,
+    firstCommitDate: [...sampleDates].sort()[0] || null,
+    lastCommitDate: [...sampleDates].sort().pop() || null,
+    latestNightCommit: nightSorted[nightSorted.length - 1] || null,
+    peakHour: hours.peakHour,
+    nightPercent: hours.nightPercent,
+    earlyPercent: hours.earlyPercent,
+    hourCounts: hours.hours,
+    commitSampleCount: hours.valid,
+    topAuthor: null,
+    subjects: [],
+    shareBasis: 'by lines changed',
+    shareProjects: Local.anonymizedRepos(repoStats, totalLines),
+  };
+  stats.persona = GitStats.classifyPersona({
+    commitSampleCount: hours.valid,
+    nightPercent: hours.nightPercent,
+    earlyPercent: hours.earlyPercent,
+    weekendPercent: cal.weekendPercent,
+    longestStreak: cal.longestStreak,
+    languages,
+    pullRequestsMerged: stats.pullRequestsMerged,
+    pullRequestTitles: [],
+    issuesClosed: stats.issuesClosed,
+    totalContributions: stats.totalContributions,
+  });
+  return stats;
+}
+
+function serveSeedPreview(opts) {
+  const html = buildHtml(buildSeedStats(opts));
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url || '/', 'http://localhost');
+    if (url.pathname === '/health') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: true, seed: true, port: opts.port, year: opts.year }));
+      return;
+    }
+    if (url.pathname !== '/' && url.pathname !== '/index.html') {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Not found');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(html);
+  });
+  server.on('error', (err) => {
+    console.error(`gitsaga: could not start debug preview on port ${opts.port}: ${err.message}`);
+    process.exit(1);
+  });
+  server.listen(opts.port, '127.0.0.1', () => {
+    console.log(`GitSaga debug preview (seed data, no GitHub calls): http://localhost:${opts.port}`);
+    console.log('Press Ctrl+C to stop.');
+  });
+}
+
 const CSS = `
 :root{--ink:#060d10;--green:#7cffb2;--gold:#e8b64c;--parch:#f4ead8;--muted:#9db8ab;--line:rgba(124,255,178,.18);--font:'Google Sans Mono Rounded','Google Sans Code',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 *{box-sizing:border-box}html{scroll-snap-type:y mandatory;scroll-behavior:smooth}
@@ -942,7 +1130,7 @@ function buildHtml(s) {
       ${s.user?.avatar ? `<img class="reveal d1" src="${esc(s.user.avatar)}" alt="${esc(s.user.name || s.user.login)}" style="width:118px;height:118px;border-radius:50%;border:3px solid var(--gold);object-fit:cover;margin:0 auto 18px;background:#123"/>` : ''}
       <h1 class="reveal d1">Your year<br/>in code</h1>
       ${s.user ? `<p class="sub reveal d2" style="font-weight:800;color:var(--parch)">${esc(s.user.name || s.user.login)} <span style="color:var(--muted);font-weight:600">@${esc(s.user.login)}</span></p>` : ''}
-      <p class="sub reveal d2">${fmt(s.totalCommits)} commits across ${s.reposScanned} ${s.reposScanned === 1 ? 'repository' : 'repositories'}${s.source === 'github' ? ' on GitHub' : ' on this machine'} — replayed as a story.</p>
+      <p class="sub reveal d2">${fmt(s.totalCommits)} commits across ${s.reposScanned} ${s.reposScanned === 1 ? 'repository' : 'repositories'}${s.source === 'github' ? ' on GitHub' : s.source === 'seed' ? ' (seed preview)' : ' on this machine'} — replayed as a story.</p>
       <div class="chips reveal d3">
         <span class="chip"><b>${fmt(s.totalCommits)}</b> commits</span>
         <span class="chip"><b>${fmt(s.activeDays)}</b> active days</span>
@@ -1013,7 +1201,7 @@ function buildHtml(s) {
       <p class="sub reveal d3">Classified from your commit subjects — features, fixes, refactors, tests, docs and chores.</p>
     </section>`,
 
-    ...(s.source === 'github' ? [`<section class="slide">
+    ...(s.source === 'github' || s.source === 'seed' ? [`<section class="slide">
       <p class="kicker reveal">Work other people felt</p>
       <h2 class="reveal d1">Shipping, in public</h2>
       <div class="grid reveal d2">
@@ -1145,6 +1333,7 @@ async function main() {
     process.exit(2);
   }
   if (opts.help) { console.log(HELP); return; }
+  if (opts.debug) { serveSeedPreview(opts); return; }
 
   let stats;
   try {
@@ -1184,4 +1373,4 @@ if (require.main === module) {
   main().catch((err) => { console.error(`gitsaga: ${err.message}`); process.exit(1); });
 }
 
-module.exports = { parseArgs, buildHtml, buildStats };
+module.exports = { parseArgs, buildHtml, buildStats, buildSeedStats };

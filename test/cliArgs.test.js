@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseArgs } = require('../bin/gitsaga.js');
+const { parseArgs, buildSeedStats } = require('../bin/gitsaga.js');
 
 test('bare positional is a GitHub username by default', () => {
   const opts = parseArgs(['torvalds', '--year', '2025']);
@@ -33,6 +33,27 @@ test('a directory positional stays in local mode for back-compat', () => {
 
 test('dot positional stays in local mode', () => {
   assert.equal(parseArgs(['.']).mode, 'local');
+});
+
+test('--debug defaults to port 6014 and --port overrides it', () => {
+  assert.equal(parseArgs(['--debug']).debug, true);
+  assert.equal(parseArgs(['--debug']).port, 6014);
+  assert.equal(parseArgs(['--debug', '--port', '7000']).port, 7000);
+  assert.throws(() => parseArgs(['--debug', '--port', '0']), /Invalid --port/);
+});
+
+test('seed stats are deterministic and network-free in shape', () => {
+  const a = buildSeedStats(parseArgs(['--debug', '--year', '2026']));
+  const b = buildSeedStats(parseArgs(['--debug', '--year', '2026']));
+  assert.equal(a.source, 'seed');
+  assert.equal(a.user.login, 'saga-seed');
+  assert.equal(a.user.avatar, '');
+  assert.equal(a.daily.length, 365);
+  assert.deepEqual(a.daily, b.daily);
+  assert.equal(a.shareProjects[0].label, 'Project A');
+  assert.ok(!JSON.stringify(a.shareProjects).includes('gitsaga'));
+  assert.ok(a.persona.title.length > 0);
+  assert.ok(a.longestStreak >= 32);
 });
 
 test('unknown flags and bad years are rejected', () => {
