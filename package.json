@@ -1,0 +1,20 @@
+{
+  "name": "gitsaga",
+  "version": "1.0.0",
+  "description": "GitSaga — your year in code, told as a story. A Spotify-Wrapped-style GitHub recap.",
+  "bin": {
+    "gitsaga": "bin/gitsaga.js"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "skills/"
+  ],
+  "scripts": {
+    "test": "node --test test/"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  }
+}
