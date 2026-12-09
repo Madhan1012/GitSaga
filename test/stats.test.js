@@ -60,3 +60,39 @@ test('persona: first chapter for a quiet year', () => {
   });
   assert.equal(persona.id, 'first-chapter');
 });
+
+test('calendar computes streak range, quarters, breaks, and power days', () => {
+  const cal = GitStats.computeCalendar([
+    { date: '2026-01-10', count: 12 },
+    { date: '2026-01-11', count: 4 },
+    { date: '2026-01-12', count: 0 },
+    { date: '2026-01-13', count: 0 },
+    { date: '2026-01-14', count: 0 },
+    { date: '2026-04-02', count: 20 },
+  ]);
+  assert.deepEqual(cal.longestStreakRange, { start: '2026-01-10', end: '2026-01-11' });
+  assert.equal(cal.longestBreak, 3);
+  assert.equal(cal.daysWith10Plus, 2);
+  assert.equal(cal.quarters[0].total, 16);
+  assert.equal(cal.quarters[1].total, 20);
+  assert.equal(cal.bestQuarter.label, 'Q2');
+  assert.equal(cal.avgPerActiveDay, 12);
+  assert.equal(cal.medianActiveDay, 12);
+  assert.equal(cal.activeWeeks, 3);
+});
+
+test('hour distribution computes 4 time blocks and work vs after-hours split', () => {
+  const dates = [
+    '2026-01-01T07:00:00',
+    '2026-01-01T10:00:00',
+    '2026-01-01T14:00:00',
+    '2026-01-01T23:00:00',
+  ];
+  const dist = GitStats.hourDistribution(dates);
+  assert.equal(dist.timeBlocks.length, 4);
+  assert.equal(dist.timeBlocks.find((b) => b.id === 'morning').count, 2);
+  assert.equal(dist.timeBlocks.find((b) => b.id === 'afternoon').count, 1);
+  assert.equal(dist.timeBlocks.find((b) => b.id === 'night').count, 1);
+  assert.equal(dist.workHoursPercent, 50);
+  assert.equal(dist.afterHoursPercent, 50);
+});

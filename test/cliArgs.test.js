@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseArgs, buildSeedStats } = require('../bin/gitsaga.js');
+const { parseArgs, buildSeedStats, buildHtml } = require('../bin/gitsaga.js');
 
 test('bare positional is a GitHub username by default', () => {
   const opts = parseArgs(['torvalds', '--year', '2025']);
@@ -59,4 +59,23 @@ test('seed stats are deterministic and network-free in shape', () => {
 test('unknown flags and bad years are rejected', () => {
   assert.throws(() => parseArgs(['--nope']), /Unknown option/);
   assert.throws(() => parseArgs(['torvalds', '--year', '1999']), /Invalid --year/);
+});
+
+test('buildHtml renders all 14 slides in GitHub Neobrutalist Bento Wrapped theme without NaN', () => {
+  const stats = buildSeedStats(parseArgs(['--debug', '--year', '2026']));
+  const html = buildHtml(stats);
+  const slideCount = (html.match(/<section class="slide"/g) || []).length;
+  assert.equal(slideCount, 14);
+  assert.ok(html.includes('Space+Grotesk'));
+  assert.ok(html.includes('JetBrains+Mono'));
+  assert.ok(html.includes('#0d1117'));
+  assert.ok(html.includes('#39d353'));
+  assert.ok(html.includes('phone-frame'));
+  assert.ok(html.includes('class="bento"'));
+  assert.ok(html.includes('heat-months'));
+  assert.ok(html.includes('renderShareCanvas'));
+  assert.ok(html.includes('document.fonts.ready'));
+  assert.ok(html.includes('copySummary'));
+  assert.ok(!html.includes('>NaN<'));
+  assert.ok(!html.includes('>undefined<'));
 });

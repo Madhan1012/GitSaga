@@ -79,15 +79,16 @@ Local mode accepts a single repository or a parent folder, which is scanned thre
 ```text
 GitSaga/
 ├── bin/
-│   └── gitsaga.js      # CLI entry point: data collection and HTML report generation
+│   └── gitsaga.js      # CLI entry point: data collection and preview server
 ├── lib/
-│   ├── stats.js        # Shared statistics: calendars, streaks, personas
-│   └── localStats.js   # Local git-log parsing and summarization (local mode)
+│   ├── stats.js        # Shared statistics: calendars, streaks, hours, personas
+│   ├── localStats.js   # Local git-log parsing, sessions, and summarization
+│   └── report.js       # GitHub Dark Neobrutalist HTML report & share card generator
 ├── skills/gitsaga/     # Agent skill definition for invoking GitSaga by name
 └── test/               # Unit tests (node:test)
 ```
 
-Typography uses the stack `'Google Sans Mono Rounded', 'Google Sans Code', ui-monospace, monospace`. The first family is used automatically when installed locally; Google Sans Code is loaded from Google Fonts in the generated report otherwise.
+Typography pairs **Space Grotesk** (bold geometric display headings and hero figures) with **JetBrains Mono** (code, metrics, badges, and GitHub-style labels), loaded from Google Fonts with clean system fallbacks.
 
 ## Development
 

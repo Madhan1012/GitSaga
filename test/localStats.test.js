@@ -52,6 +52,15 @@ test('time estimate groups nearby commits into sessions', () => {
   const est = Local.estimateTime(commits);
   assert.equal(est.sessions, 2);
   assert.ok(est.minutes >= 70);
+  assert.equal(est.longestSessionMinutes, 45);
+  assert.equal(est.longestSessionCommits, 2);
+  assert.equal(est.avgCommitsPerSession, 1.5);
+});
+
+test('subjectStats computes conventional commit percentage and average length', () => {
+  const s = Local.subjectStats(['feat(ui): add brutal cards', 'fix: crash on empty', 'random wip commit', 'docs: update readme']);
+  assert.equal(s.conventionalPercent, 75);
+  assert.ok(s.avgSubjectLength > 15);
 });
 
 test('anonymized repos never leak real names', () => {

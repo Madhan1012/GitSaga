@@ -7,6 +7,7 @@ const path = require('node:path');
 const { execFile, execFileSync } = require('node:child_process');
 const GitStats = require('../lib/stats.js');
 const Local = require('../lib/localStats.js');
+const { fmt, buildHtml } = require('../lib/report.js');
 
 
 function parseArgs(argv) {
@@ -264,24 +265,45 @@ function buildLocalStats(root, opts) {
     reposScanned: repos.length,
     warnings,
     totalCommits: summary.totalCommits,
+    totalContributions: summary.totalCommits,
     additions: summary.additions,
     deletions: summary.deletions,
     netLines: summary.netLines,
+    avgLinesPerCommit: summary.avgLinesPerCommit,
+    avgFilesPerCommit: summary.avgFilesPerCommit,
     uniqueFiles: summary.uniqueFiles,
     estimatedHours: summary.hours,
     estimatedMinutes: summary.minutes,
     sessions: summary.sessions,
+    avgSessionMinutes: summary.avgSessionMinutes,
+    longestSessionMinutes: summary.longestSessionMinutes,
+    longestSessionCommits: summary.longestSessionCommits,
+    longestSessionDate: summary.longestSessionDate,
+    avgCommitsPerSession: summary.avgCommitsPerSession,
     activeDays: cal.activeDays,
+    activeWeeks: cal.activeWeeks,
+    consistencyPercent: cal.consistencyPercent,
+    avgPerActiveDay: cal.avgPerActiveDay,
+    medianActiveDay: cal.medianActiveDay,
+    daysWith10Plus: cal.daysWith10Plus,
     longestStreak: cal.longestStreak,
+    longestStreakRange: cal.longestStreakRange,
+    longestBreak: cal.longestBreak,
     bestDay: cal.bestDay,
     bestMonth: cal.bestMonth,
+    quietestMonth: cal.quietestMonth,
     months: cal.months,
+    quarters: cal.quarters,
+    bestQuarter: cal.bestQuarter,
     weekdays: cal.weekdays,
     bestWeekday: cal.bestWeekday,
+    quietestWeekday: cal.quietestWeekday,
     weekendPercent: cal.weekendPercent,
     daily: cal.daily,
     languages: summary.languages,
     commitTypes: summary.commitTypes,
+    avgSubjectLength: summary.avgSubjectLength,
+    conventionalPercent: summary.conventionalPercent,
     favoriteWords: summary.favoriteWords,
     topFiles: displayFiles,
     repoStats: displayRepos,
@@ -289,8 +311,12 @@ function buildLocalStats(root, opts) {
     lastCommitDate: summary.lastCommitDate,
     latestNightCommit: summary.latestNightCommit,
     peakHour: hours.peakHour,
+    quietestHour: hours.quietestHour,
     nightPercent: hours.nightPercent,
     earlyPercent: hours.earlyPercent,
+    workHoursPercent: hours.workHoursPercent,
+    afterHoursPercent: hours.afterHoursPercent,
+    timeBlocks: hours.timeBlocks,
     hourCounts: hours.hours,
     commitSampleCount: hours.valid,
     topAuthor: summary.authorCounts[0] || null,
@@ -607,6 +633,7 @@ async function buildGitHubStats(opts) {
   const timeEst = Local.estimateTime(sample.items.map((i) => ({ date: i.date })));
   const subjects = sample.items.map((i) => i.subject).filter(Boolean);
   const allTexts = [...subjects, ...search.pullRequestTitles];
+  const msgStats = Local.subjectStats(allTexts);
 
   const repoLabels = new Map(repoStatsRaw.map((r, i) => [r.id, `Project ${'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[i] || i + 1}`]));
   const displayRepos = repoStatsRaw.map((r) => ({
@@ -626,6 +653,12 @@ async function buildGitHubStats(opts) {
   const accountAgeYears = user.createdAt
     ? Math.round(Math.max(0, (new Date(year, 11, 31) - new Date(user.createdAt)) / (365.25 * 86400000)) * 10) / 10
     : 0;
+  const avgLinesPerCommit = details && details.sampled
+    ? Math.round((details.additions + details.deletions) / details.sampled)
+    : null;
+  const avgFilesPerCommit = details && details.sampled
+    ? Math.round((details.uniqueFiles / details.sampled) * 10) / 10
+    : null;
 
   const stats = {
     source: 'github',
@@ -641,23 +674,43 @@ async function buildGitHubStats(opts) {
     additions: details ? details.additions : null,
     deletions: details ? details.deletions : null,
     netLines: details ? details.additions - details.deletions : null,
+    avgLinesPerCommit,
+    avgFilesPerCommit,
     linesSampled: details ? details.sampled : 0,
     uniqueFiles: details ? details.uniqueFiles : null,
     estimatedHours: timeEst.hours,
     estimatedMinutes: timeEst.minutes,
     sessions: timeEst.sessions,
+    avgSessionMinutes: timeEst.avgSessionMinutes,
+    longestSessionMinutes: timeEst.longestSessionMinutes,
+    longestSessionCommits: timeEst.longestSessionCommits,
+    longestSessionDate: timeEst.longestSessionDate,
+    avgCommitsPerSession: timeEst.avgCommitsPerSession,
     activeDays: cal.activeDays,
+    activeWeeks: cal.activeWeeks,
+    consistencyPercent: cal.consistencyPercent,
+    avgPerActiveDay: cal.avgPerActiveDay,
+    medianActiveDay: cal.medianActiveDay,
+    daysWith10Plus: cal.daysWith10Plus,
     longestStreak: cal.longestStreak,
+    longestStreakRange: cal.longestStreakRange,
+    longestBreak: cal.longestBreak,
     bestDay: cal.bestDay,
     bestMonth: cal.bestMonth,
+    quietestMonth: cal.quietestMonth,
     months: cal.months,
+    quarters: cal.quarters,
+    bestQuarter: cal.bestQuarter,
     weekdays: cal.weekdays,
     bestWeekday: cal.bestWeekday,
+    quietestWeekday: cal.quietestWeekday,
     weekendPercent: cal.weekendPercent,
     daily: cal.daily,
     languages,
     languagesBasis: token ? 'weighted by contributions to each repo\'s primary language' : 'across your top repositories',
     commitTypes: classifyCounts(allTexts),
+    avgSubjectLength: msgStats.avgSubjectLength,
+    conventionalPercent: msgStats.conventionalPercent,
     favoriteWords: Local.favoriteWords(allTexts),
     topFiles: displayFiles,
     repoStats: displayRepos,
@@ -675,8 +728,12 @@ async function buildGitHubStats(opts) {
       return nights.length ? nights[nights.length - 1].date : null;
     })(),
     peakHour: hours.peakHour,
+    quietestHour: hours.quietestHour,
     nightPercent: hours.nightPercent,
     earlyPercent: hours.earlyPercent,
+    workHoursPercent: hours.workHoursPercent,
+    afterHoursPercent: hours.afterHoursPercent,
+    timeBlocks: hours.timeBlocks,
     hourCounts: hours.hours,
     commitSampleCount: hours.valid,
     topAuthor: null,
@@ -709,26 +766,6 @@ async function buildStats(opts) {
   return buildGitHubStats(opts);
 }
 
-
-const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const fmt = (n) => (Number(n) || 0).toLocaleString('en-US');
-const fmtCompact = (n) => {
-  const num = Number(n) || 0;
-  if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(1)}M`;
-  if (num >= 10_000) return `${(num / 1000).toFixed(1)}k`;
-  return fmt(num);
-};
-const fmtDate = (iso) => {
-  if (!iso) return '—';
-  const d = GitStats.parseDate(iso);
-  return d ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—';
-};
-const fmtHour = (h) => {
-  if (h === null || h === undefined) return '—';
-  const suffix = h >= 12 ? 'PM' : 'AM';
-  return `${h % 12 === 0 ? 12 : h % 12} ${suffix}`;
-};
-const MONTH_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -775,10 +812,10 @@ function buildSeedStats(opts) {
   const hours = GitStats.hourDistribution(sampleDates);
   const timeEst = Local.estimateTime(sampleDates.map((date) => ({ date })));
   const repoStats = [
-    { name: 'gitsaga', commits: 512, additions: 28410, deletions: 11240 },
-    { name: 'seed-api', commits: 231, additions: 12180, deletions: 4860 },
-    { name: 'dotfiles', commits: 118, additions: 4020, deletions: 2210 },
-    { name: 'weekend-game', commits: 33, additions: 3600, deletions: 1030 },
+    { name: 'gitsaga', commits: 512, additions: 28410, deletions: 11240, stars: 1640, language: 'TypeScript' },
+    { name: 'seed-api', commits: 231, additions: 12180, deletions: 4860, stars: 720, language: 'Go' },
+    { name: 'dotfiles', commits: 118, additions: 4020, deletions: 2210, stars: 318, language: 'Shell' },
+    { name: 'weekend-game', commits: 33, additions: 3600, deletions: 1030, stars: 163, language: 'Rust' },
   ];
   const totalLines = repoStats.reduce((s, r) => s + r.additions + r.deletions, 0);
   const languages = [
@@ -812,18 +849,36 @@ function buildSeedStats(opts) {
     additions: 48210,
     deletions: 19340,
     netLines: 28870,
+    avgLinesPerCommit: Math.round((48210 + 19340) / 894),
+    avgFilesPerCommit: 2.8,
     linesSampled: 0,
     uniqueFiles: 312,
     estimatedHours: timeEst.hours,
     estimatedMinutes: timeEst.minutes,
     sessions: timeEst.sessions,
+    avgSessionMinutes: timeEst.avgSessionMinutes,
+    longestSessionMinutes: timeEst.longestSessionMinutes,
+    longestSessionCommits: timeEst.longestSessionCommits,
+    longestSessionDate: timeEst.longestSessionDate,
+    avgCommitsPerSession: timeEst.avgCommitsPerSession,
     activeDays: cal.activeDays,
+    activeWeeks: cal.activeWeeks,
+    consistencyPercent: cal.consistencyPercent,
+    avgPerActiveDay: cal.avgPerActiveDay,
+    medianActiveDay: cal.medianActiveDay,
+    daysWith10Plus: cal.daysWith10Plus,
     longestStreak: cal.longestStreak,
+    longestStreakRange: cal.longestStreakRange,
+    longestBreak: cal.longestBreak,
     bestDay: cal.bestDay,
     bestMonth: cal.bestMonth,
+    quietestMonth: cal.quietestMonth,
     months: cal.months,
+    quarters: cal.quarters,
+    bestQuarter: cal.bestQuarter,
     weekdays: cal.weekdays,
     bestWeekday: cal.bestWeekday,
+    quietestWeekday: cal.quietestWeekday,
     weekendPercent: cal.weekendPercent,
     daily: cal.daily,
     languages,
@@ -833,14 +888,18 @@ function buildSeedStats(opts) {
       { name: 'Refactor', count: 96 }, { name: 'Tests', count: 74 },
       { name: 'Docs', count: 41 }, { name: 'Chore', count: 33 },
     ],
+    avgSubjectLength: 46,
+    conventionalPercent: 74,
     favoriteWords: [
       { word: 'parser', count: 88 }, { word: 'story', count: 71 },
       { word: 'cache', count: 54 }, { word: 'theme', count: 37 },
+      { word: 'heatmap', count: 29 }, { word: 'canvas', count: 24 },
     ],
     topFiles: [
       { path: 'src/story/player.ts', touches: 64, lines: 5120 },
       { path: 'src/data/github.ts', touches: 51, lines: 4330 },
       { path: 'src/cards/share-card.ts', touches: 38, lines: 2960 },
+      { path: 'src/theme/brutal.css', touches: 29, lines: 1840 },
       { path: 'README.md', touches: 22, lines: 1180 },
     ],
     repoStats,
@@ -855,8 +914,12 @@ function buildSeedStats(opts) {
     lastCommitDate: [...sampleDates].sort().pop() || null,
     latestNightCommit: nightSorted[nightSorted.length - 1] || null,
     peakHour: hours.peakHour,
+    quietestHour: hours.quietestHour,
     nightPercent: hours.nightPercent,
     earlyPercent: hours.earlyPercent,
+    workHoursPercent: hours.workHoursPercent,
+    afterHoursPercent: hours.afterHoursPercent,
+    timeBlocks: hours.timeBlocks,
     hourCounts: hours.hours,
     commitSampleCount: hours.valid,
     topAuthor: null,
@@ -905,395 +968,6 @@ function serveSeedPreview(opts) {
     console.log('Press Ctrl+C to stop.');
   });
 }
-
-const CSS = `
-:root{--ink:#060d10;--green:#7cffb2;--gold:#e8b64c;--parch:#f4ead8;--muted:#9db8ab;--line:rgba(124,255,178,.18);--font:'Google Sans Mono Rounded','Google Sans Code',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-*{box-sizing:border-box}html{scroll-snap-type:y mandatory;scroll-behavior:smooth}
-body{margin:0;background:radial-gradient(1000px 600px at 85% -10%,rgba(124,255,178,.14),transparent 60%),linear-gradient(180deg,#07130f,#04080a);color:var(--parch);font-family:var(--font);overflow-x:hidden}
-.progress{position:fixed;top:0;left:0;right:0;z-index:50;display:flex;gap:6px;padding:12px 16px 4px}
-.seg{flex:1;height:4px;border-radius:99px;background:rgba(244,234,216,.18);overflow:hidden}.seg i{display:block;height:100%;width:0;background:var(--green);transition:width .4s}
-.slide{min-height:100svh;scroll-snap-align:start;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:64px 22px 90px;position:relative}
-.slide>*{max-width:820px;width:100%}
-.reveal{opacity:0;transform:translateY(26px);transition:opacity .7s ease,transform .7s cubic-bezier(.22,1,.36,1)}
-.slide.active .reveal{opacity:1;transform:none}
-.d1{transition-delay:.08s}.d2{transition-delay:.16s}.d3{transition-delay:.24s}
-.kicker{text-transform:uppercase;letter-spacing:.3em;color:var(--gold);font-weight:800;font-size:.75rem;margin:0 0 14px}
-h1,h2{font-family:var(--font);font-weight:800;line-height:1.12;margin:0 0 14px}
-h1{font-size:clamp(2.6rem,8vw,4.6rem)}h2{font-size:clamp(1.9rem,5.5vw,3.1rem)}
-.sub{color:var(--muted);font-size:clamp(1rem,2.4vw,1.2rem);line-height:1.65;margin:0 auto}
-.big{font-size:clamp(4.2rem,15vw,8.5rem);font-weight:900;line-height:1;color:var(--green);text-shadow:0 0 46px rgba(124,255,178,.35);font-variant-numeric:tabular-nums;margin:6px 0}
-.big.gold{color:var(--gold);text-shadow:0 0 46px rgba(232,182,76,.35)}
-.chips{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:26px}
-.chip{border:1px solid var(--line);background:rgba(124,255,178,.06);border-radius:999px;padding:9px 17px;font-weight:800}
-.chip b{color:var(--green)}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:24px auto 0;text-align:left}
-.cell{background:rgba(16,42,33,.85);border:1px solid var(--line);border-radius:14px;padding:16px}
-.cell .v{font-size:1.65rem;font-weight:900;color:var(--green)}
-.cell .l{color:var(--muted);font-size:.85rem;margin-top:3px;line-height:1.45}
-.bar-row{display:grid;grid-template-columns:120px 1fr 54px;gap:12px;align-items:center;margin:11px auto;max-width:600px;text-align:left;width:100%}
-.bar-name{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bar-track{height:12px;border-radius:99px;background:rgba(244,234,216,.12);overflow:hidden;display:block}
-.bar-fill{display:block;height:100%;width:0;border-radius:inherit;background:var(--c,var(--green));transition:width 1.1s cubic-bezier(.22,1,.36,1) .2s}
-.slide.active .bar-fill{width:var(--w)}
-.bar-val{color:var(--muted);font-weight:700;text-align:right}
-.month-chart{display:flex;gap:clamp(4px,1.5vw,10px);align-items:flex-end;height:190px;max-width:660px;margin:24px auto 6px;width:100%}
-.month-col{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;gap:7px}
-.month-wrap{flex:1;width:100%;display:flex;align-items:flex-end}
-.month-bar{width:100%;min-height:3px;height:2%;border-radius:8px 8px 3px 3px;background:linear-gradient(180deg,var(--green),#0e9e57);transition:height 1.1s cubic-bezier(.22,1,.36,1) .2s}
-.month-col.best .month-bar{background:linear-gradient(180deg,var(--gold),#c98f2b)}
-.slide.active .month-bar{height:var(--h)}
-.month-lbl{font-size:.68rem;color:var(--muted);font-weight:700}.month-val{font-size:.72rem;font-weight:800}
-.heat-wrap{overflow-x:auto;max-width:100%;padding-bottom:6px}
-.heat-map{display:grid;grid-auto-flow:column;grid-template-rows:repeat(7,11px);gap:3px;width:max-content;margin:0 auto}
-.heat-cell{width:11px;height:11px;border-radius:3px;background:rgba(244,234,216,.08)}
-.heat-cell.l1{background:#14532d}.heat-cell.l2{background:#15803d}.heat-cell.l3{background:#22c55e}.heat-cell.l4{background:#7cffb2}
-.heat-cell.best{outline:2px solid var(--gold);outline-offset:1px}
-.heat-legend{display:flex;gap:6px;align-items:center;justify-content:center;color:var(--muted);font-size:.78rem;margin-top:12px}
-.heat-legend i{width:11px;height:11px;border-radius:3px;display:inline-block}
-.clock{display:flex;gap:3px;align-items:flex-end;height:150px;max-width:720px;margin:22px auto 0}
-.clock-col{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;gap:6px}
-.clock-bar{width:100%;min-height:3px;height:2%;border-radius:4px 4px 2px 2px;background:#1d5c3d;transition:height 1s ease .15s}
-.slide.active .clock-bar{height:var(--h)}
-.clock-col.night .clock-bar{background:linear-gradient(180deg,#8b7cf6,#5b4bc4)}
-.clock-col.peak .clock-bar{background:linear-gradient(180deg,var(--gold),#c98f2b)}
-.clock-lbl{font-size:.6rem;color:var(--muted)}
-.legend{display:flex;gap:16px;justify-content:center;color:var(--muted);font-size:.82rem;margin-top:12px;flex-wrap:wrap}
-.words{display:flex;gap:9px;flex-wrap:wrap;justify-content:center;margin-top:18px}
-.word{border:1px solid var(--line);border-radius:999px;padding:8px 15px;font-weight:800;background:rgba(232,182,76,.07)}
-.word span{color:var(--gold)}
-.list{max-width:620px;margin:20px auto 0;text-align:left;display:flex;flex-direction:column;gap:9px;width:100%}
-.list-row{display:flex;justify-content:space-between;gap:16px;background:rgba(16,42,33,.85);border:1px solid var(--line);border-radius:12px;padding:13px 17px}
-.list-row .meta{color:var(--muted);font-size:.85rem}
-.list-row .num{font-weight:900;color:var(--green);white-space:nowrap}
-.seal{width:clamp(120px,24vw,180px);height:clamp(120px,24vw,180px);margin:4px auto 22px;border-radius:50%;border:3px solid var(--pc,var(--gold));display:flex;align-items:center;justify-content:center;font-family:var(--font);font-weight:800;font-size:clamp(2.6rem,8vw,4rem);color:var(--pc,var(--gold));background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.1),transparent 60%),rgba(16,42,33,.9);box-shadow:0 0 54px rgba(232,182,76,.22)}
-.share-card{max-width:460px;margin:0 auto;border:2px solid rgba(232,182,76,.6);border-radius:26px;padding:34px 30px;background:linear-gradient(180deg,#0d241b,#060d10);text-align:center}
-.share-card h3{font-family:var(--font);font-weight:800;font-size:1.7rem;margin:4px 0 4px}
-.share-card .handle{color:var(--muted);font-weight:700}
-.share-card .persona{font-family:var(--font);font-size:1.9rem;font-weight:800;margin:16px 0 2px}
-.share-stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:20px 0;text-align:left}
-.ss{background:rgba(124,255,178,.06);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
-.ss .v{font-size:1.3rem;font-weight:900;color:var(--green)}.ss .l{font-size:.75rem;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.06em}
-.share-proj{text-align:left;margin-top:6px}
-.share-proj .bar-row{grid-template-columns:96px 1fr 46px}
-.btn{display:inline-block;margin-top:20px;background:linear-gradient(135deg,#1ed677,#0e9e57);color:#04150c;border:0;border-radius:12px;padding:13px 24px;font:inherit;font-weight:900;cursor:pointer;text-decoration:none}
-.btn:hover{filter:brightness(1.08)}
-.privacy-note{color:#6d8577;font-size:.86rem;max-width:560px;margin:16px auto 0;line-height:1.55}
-.nav-hint{position:fixed;bottom:14px;left:0;right:0;text-align:center;color:#5f7768;font-size:.8rem;z-index:50;pointer-events:none}
-.nav-btns{position:fixed;bottom:12px;right:14px;z-index:51;display:flex;gap:8px}
-.nav-btns button{width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:rgba(13,34,27,.9);color:var(--parch);font-size:1.1rem;cursor:pointer}
-@media(max-width:640px){.bar-row{grid-template-columns:92px 1fr 48px}.nav-hint{display:none}}
-`;
-
-const CLIENT_JS = `
-(function(){
-  var slides=[].slice.call(document.querySelectorAll('.slide'));
-  var bar=document.getElementById('progress');
-  slides.forEach(function(){var s=document.createElement('span');s.className='seg';s.innerHTML='<i></i>';bar.appendChild(s);});
-  var segs=[].slice.call(bar.children);
-  var counted={};
-  function countUp(el){
-    var target=Number(el.getAttribute('data-count'))||0;
-    if(counted[el.getAttribute('data-count')+':'+target+':'+el.className])return;
-    var start=performance.now();
-    function tick(now){
-      var p=Math.min(1,(now-start)/1100);
-      var eased=1-Math.pow(1-p,3);
-      el.textContent=Math.round(target*eased).toLocaleString('en-US');
-      if(p<1)requestAnimationFrame(tick);
-    }
-    requestAnimationFrame(tick);
-  }
-  var current=0;
-  var io=new IntersectionObserver(function(entries){
-    entries.forEach(function(en){
-      if(en.isIntersecting){
-        var idx=slides.indexOf(en.target);
-        current=idx;
-        en.target.classList.add('active');
-        segs.forEach(function(seg,i){
-          seg.children[0].style.width=(i<idx?'100%':(i===idx?'100%':'0%'));
-          seg.style.opacity=i>idx?'0.55':'1';
-        });
-        en.target.querySelectorAll('[data-count]').forEach(countUp);
-      }
-    });
-  },{threshold:0.45});
-  slides.forEach(function(s){io.observe(s);});
-  function go(delta){
-    var next=Math.max(0,Math.min(slides.length-1,current+delta));
-    slides[next].scrollIntoView({behavior:'smooth'});
-  }
-  document.getElementById('nextBtn').addEventListener('click',function(){go(1);});
-  document.getElementById('prevBtn').addEventListener('click',function(){go(-1);});
-  document.addEventListener('keydown',function(e){
-    if(e.key==='ArrowRight'||e.key===' '||e.key==='PageDown'){e.preventDefault();go(1);}
-    if(e.key==='ArrowLeft'||e.key==='PageUp'){e.preventDefault();go(-1);}
-  });
-  document.addEventListener('click',function(e){
-    if(e.target.closest('button')||e.target.closest('a'))return;
-    var x=e.clientX/window.innerWidth;
-    if(x>0.72)go(1); else if(x<0.28)go(-1);
-  });
-  var dl=document.getElementById('dlCard');
-  if(dl){
-    dl.addEventListener('click',function(){
-      var D=JSON.parse(document.getElementById('shareData').textContent);
-      var W=1080,H=1350,c=document.createElement('canvas');c.width=W;c.height=H;
-      var x=c.getContext('2d');
-      var g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'#0a2018');g.addColorStop(1,'#04080a');
-      x.fillStyle=g;x.fillRect(0,0,W,H);
-      x.strokeStyle='rgba(232,182,76,.6)';x.lineWidth=3;x.strokeRect(38,38,W-76,H-76);
-      x.textAlign='center';
-      x.fillStyle='#e8b64c';x.font='800 46px "Google Sans Code", monospace';x.fillText('G I T S A G A',W/2,130);
-      x.fillStyle='#9db8ab';x.font='600 32px "Google Sans Code", monospace';x.fillText(D.year+' · Your year in code',W/2,182);
-      if(D.login){x.fillStyle='#7cffb2';x.font='700 30px "Google Sans Code", monospace';x.fillText('@'+D.login,W/2,222);}
-      x.fillStyle='#f4ead8';x.font='900 150px "Google Sans Code", monospace';x.fillText(D.commits.toLocaleString('en-US'),W/2,360);
-      x.font='700 34px "Google Sans Code", monospace';x.fillStyle='#9db8ab';x.fillText('commits',W/2,412);
-      x.fillStyle=D.personaColor;x.font='900 62px "Google Sans Code", monospace';x.fillText(D.persona,W/2,520);
-      x.fillStyle='#c9d8cf';x.font='400 31px "Google Sans Code", monospace';
-      var words=(D.personaTagline||'').split(' '),line='',yy=576;
-      words.forEach(function(w){var t=line?line+' '+w:w;if(x.measureText(t).width>820&&line){x.fillText(line,W/2,yy);yy+=42;line=w;}else line=t;});
-      if(line)x.fillText(line,W/2,yy);
-      var cells=[[D.streak+' days','Longest streak'],[D.activeDays,'Active days'],[D.topLanguage||'-','Top language'],['~'+D.hours+'h','Focused time*'],[D.peakhour,'Peak hour'],[D.nightPercent+'%','Night commits']];
-      cells.forEach(function(cell,i){
-        var col=i%2,row=Math.floor(i/2),bx=110+col*440,by=700+row*145;
-        x.fillStyle='rgba(16,42,33,.92)';x.fillRect(bx,by,400,118);
-        x.strokeStyle='rgba(124,255,178,.3)';x.lineWidth=2;x.strokeRect(bx,by,400,118);
-        x.fillStyle='#7cffb2';x.font='900 44px "Google Sans Code", monospace';x.fillText(cell[0],bx+200,by+58);
-        x.fillStyle='#9db8ab';x.font='600 25px "Google Sans Code", monospace';x.fillText(cell[1],bx+200,by+96);
-      });
-      x.fillStyle='#e8b64c';x.font='800 30px "Google Sans Code", monospace';
-      x.fillText(D.projects.map(function(p){return p.label+' '+p.sharePercent+'%'}).join('   ·   '),W/2,1160);
-      x.fillStyle='#6d8577';x.font='600 26px "Google Sans Code", monospace';
-      x.fillText('gitsaga · '+D.year,W/2,H-82);
-      x.fillText('*estimated from commit gaps',W/2,H-48);
-      c.toBlob(function(b){
-        var a=document.createElement('a');a.href=URL.createObjectURL(b);
-        a.download='gitsaga-'+D.year+'-share-card.png';a.click();
-        setTimeout(function(){URL.revokeObjectURL(a.href);},4000);
-      },'image/png');
-    });
-  }
-})();
-`;
-
-function heatmapHtml(s) {
-  const counts = new Map(s.daily.map((d) => [d.date, d.count]));
-  const max = Math.max(4, ...s.daily.map((d) => d.count));
-  const start = Date.UTC(s.year, 0, 1);
-  const days = Math.round((Date.UTC(s.year, 11, 31) - start) / 86400000) + 1;
-  let cells = '';
-  const offset = new Date(start).getUTCDay();
-  for (let i = 0; i < offset; i += 1) cells += '<i class="heat-cell" style="visibility:hidden"></i>';
-  for (let i = 0; i < days; i += 1) {
-    const date = new Date(start + i * 86400000).toISOString().slice(0, 10);
-    const count = counts.get(date) || 0;
-    const level = count === 0 ? 0 : Math.min(4, Math.ceil((count / max) * 4));
-    const best = s.bestDay && date === s.bestDay.date ? ' best' : '';
-    cells += `<i class="heat-cell${level ? ` l${level}` : ''}${best}" title="${esc(fmtDate(date))} · ${count}"></i>`;
-  }
-  return `<div class="heat-wrap"><div class="heat-map">${cells}</div></div>
-    <div class="heat-legend">Less <i style="background:rgba(244,234,216,.08)"></i><i style="background:#14532d"></i><i style="background:#15803d"></i><i style="background:#22c55e"></i><i style="background:#7cffb2"></i> More</div>`;
-}
-
-function barRows(items, render) {
-  return items.map(render).join('');
-}
-
-function buildHtml(s) {
-  const p = s.persona;
-  const maxMonth = Math.max(...s.months.map((m) => m.total), 1);
-  const maxHour = Math.max(...s.hourCounts.map((h) => h.count), 1);
-  const maxType = Math.max(...s.commitTypes.map((t) => t.count), 1);
-  const topTypes = s.commitTypes.slice(0, 6);
-  const weekdayOrder = [1, 2, 3, 4, 5, 6, 0].map((d) => s.weekdays[d]);
-  const maxWeekday = Math.max(...weekdayOrder.map((w) => w.total), 1);
-  const shareData = {
-    year: s.year,
-    commits: s.totalCommits,
-    persona: p.title,
-    personaColor: p.color,
-    personaTagline: p.tagline,
-    streak: s.longestStreak,
-    activeDays: s.activeDays,
-    topLanguage: s.languages[0]?.name || '',
-    hours: s.estimatedHours,
-    peakhour: fmtHour(s.peakHour),
-    nightPercent: s.nightPercent,
-    projects: s.shareProjects,
-    login: s.user?.login || '',
-  };
-
-  const slides = [
-    `<section class="slide">
-      <p class="kicker reveal">GitSaga · ${s.year}</p>
-      ${s.user?.avatar ? `<img class="reveal d1" src="${esc(s.user.avatar)}" alt="${esc(s.user.name || s.user.login)}" style="width:118px;height:118px;border-radius:50%;border:3px solid var(--gold);object-fit:cover;margin:0 auto 18px;background:#123"/>` : ''}
-      <h1 class="reveal d1">Your year<br/>in code</h1>
-      ${s.user ? `<p class="sub reveal d2" style="font-weight:800;color:var(--parch)">${esc(s.user.name || s.user.login)} <span style="color:var(--muted);font-weight:600">@${esc(s.user.login)}</span></p>` : ''}
-      <p class="sub reveal d2">${fmt(s.totalCommits)} commits across ${s.reposScanned} ${s.reposScanned === 1 ? 'repository' : 'repositories'}${s.source === 'github' ? ' on GitHub' : s.source === 'seed' ? ' (seed preview)' : ' on this machine'} — replayed as a story.</p>
-      <div class="chips reveal d3">
-        <span class="chip"><b>${fmt(s.totalCommits)}</b> commits</span>
-        <span class="chip"><b>${fmt(s.activeDays)}</b> active days</span>
-        <span class="chip"><b>${fmtHour(s.peakHour)}</b> peak hour</span>
-      </div>
-    </section>`,
-
-    `<section class="slide">
-      <p class="kicker reveal">The work</p>
-      <div class="big reveal d1" data-count="${s.totalCommits}">0</div>
-      <h2 class="reveal d2">commits shipped</h2>
-      <div class="grid reveal d3">
-        <div class="cell"><div class="v" data-count="${s.additions || 0}">${s.additions === null ? '—' : '0'}</div><div class="l">Lines added${s.linesSampled ? ` (sampled ${s.linesSampled})` : ''}</div></div>
-        <div class="cell"><div class="v" data-count="${s.deletions || 0}">${s.deletions === null ? '—' : '0'}</div><div class="l">Lines deleted</div></div>
-        <div class="cell"><div class="v">${s.netLines === null ? '—' : `${s.netLines >= 0 ? '+' : ''}${fmt(s.netLines)}`}</div><div class="l">Net lines</div></div>
-        <div class="cell"><div class="v" data-count="${s.uniqueFiles || 0}">${s.uniqueFiles === null ? '—' : '0'}</div><div class="l">Files touched${s.linesSampled ? ` (sampled ${s.linesSampled})` : ''}</div></div>
-      </div>
-    </section>`,
-
-    `<section class="slide">
-      <p class="kicker reveal">The hours</p>
-      <div class="big gold reveal d1">~${s.estimatedHours}<span style="font-size:.45em">h</span></div>
-      <h2 class="reveal d2">of focused coding time</h2>
-      <p class="sub reveal d3">Estimated from gaps between commits across ${fmt(s.sessions)} sessions in ${s.year}.<br/>${fmt(s.activeDays)} active days · longest streak <strong style="color:var(--parch)">${fmt(s.longestStreak)} days</strong>${s.bestDay ? `<br/>Busiest day: ${esc(fmtDate(s.bestDay.date))} (${fmt(s.bestDay.count)} commits)` : ''}</p>
-    </section>`,
-
-    `<section class="slide">
-      <p class="kicker reveal">Every day, mapped</p>
-      <h2 class="reveal d1">Your ${s.year} heatmap</h2>
-      <div class="reveal d2">${heatmapHtml(s)}</div>
-      <p class="sub reveal d3" style="margin-top:14px">First commit ${esc(fmtDate(s.firstCommitDate))} · last ${esc(fmtDate(s.lastCommitDate))}</p>
-    </section>`,
-
-    `<section class="slide">
-      <p class="kicker reveal">Best season</p>
-      <h2 class="reveal d1">${s.bestMonth ? MONTH_FULL[s.bestMonth.month - 1] : '—'} was your month</h2>
-      <div class="month-chart reveal d2">
-        ${s.months.map((m) => `<div class="month-col ${s.bestMonth && m.month === s.bestMonth.month ? 'best' : ''}"><span class="month-val">${m.total ? fmtCompact(m.total) : ''}</span><div class="month-wrap"><div class="month-bar" style="--h:${Math.max(2, Math.round((m.total / maxMonth) * 100))}%"></div></div><span class="month-lbl">${m.label}</span></div>`).join('')}
-      </div>
-      <p class="sub reveal d3">Commits by month.</p>
-    </section>`,
-
-    `<section class="slide">
-      <p class="kicker reveal">When you code</p>
-      <h2 class="reveal d1">Peak hour: ${fmtHour(s.peakHour)}</h2>
-      <div class="clock reveal d2">
-        ${s.hourCounts.map((h) => `<div class="clock-col ${h.hour >= 22 || h.hour < 5 ? 'night' : ''} ${h.hour === s.peakHour ? 'peak' : ''}"><div class="clock-bar" style="--h:${Math.max(2, Math.round((h.count / maxHour) * 100))}%"></div><span class="clock-lbl">${h.hour % 6 === 0 ? fmtHour(h.hour).replace(' ', '') : ''}</span></div>`).join('')}
-      </div>
-      <div class="legend reveal d3"><span>Purple = night (10 PM–5 AM)</span><span>Gold = peak hour</span><span>${s.nightPercent}% night commits</span></div>
-      ${s.latestNightCommit ? `<p class="sub reveal d3" style="margin-top:14px">Latest night commit: ${esc(fmtDate(s.latestNightCommit))} at ${fmtHour(new Date(s.latestNightCommit).getHours())}</p>` : ''}
-    </section>`,
-
-    `<section class="slide">
-      <p class="kicker reveal">Your toolkit</p>
-      <h2 class="reveal d1">${s.languages[0] ? `${esc(s.languages[0].name)} led the way` : 'No language data'}</h2>
-      <div class="reveal d2">
-        ${barRows(s.languages.slice(0, 6), (l, i) => `<div class="bar-row"><span class="bar-name">${esc(l.name)}</span><span class="bar-track"><span class="bar-fill" style="--w:${l.percent.toFixed(1)}%;--c:${['#7cffb2', '#5cc8ff', '#e8b64c', '#ff8a5c', '#8b7cf6', '#ff6b9d'][i % 6]}"></span></span><span class="bar-val">${l.percent.toFixed(0)}%</span></div>`)}
-      </div>
-      <p class="sub reveal d3">${esc(s.languagesBasis ? `Languages ${s.languagesBasis}.` : 'By lines changed, lockfiles and generated output excluded.')}</p>
-    </section>`,
-
-    `<section class="slide">
-      <p class="kicker reveal">How you shipped</p>
-      <h2 class="reveal d1">Commit mix</h2>
-      <div class="reveal d2">
-        ${barRows(topTypes, (t) => `<div class="bar-row"><span class="bar-name">${esc(t.name)}</span><span class="bar-track"><span class="bar-fill" style="--w:${((t.count / maxType) * 100).toFixed(1)}%"></span></span><span class="bar-val">${fmtCompact(t.count)}</span></div>`)}
-      </div>
-      <p class="sub reveal d3">Classified from your commit subjects — features, fixes, refactors, tests, docs and chores.</p>
-    </section>`,
-
-    ...(s.source === 'github' || s.source === 'seed' ? [`<section class="slide">
-      <p class="kicker reveal">Work other people felt</p>
-      <h2 class="reveal d1">Shipping, in public</h2>
-      <div class="grid reveal d2">
-        <div class="cell"><div class="v" data-count="${s.pullRequestsMerged}">0</div><div class="l">Pull requests merged</div></div>
-        <div class="cell"><div class="v" data-count="${s.pullRequestsCreated}">0</div><div class="l">Pull requests opened</div></div>
-        <div class="cell"><div class="v" data-count="${s.issuesClosed}">0</div><div class="l">Issues closed</div></div>
-        <div class="cell"><div class="v" data-count="${s.reviews}">0</div><div class="l">PR reviews${s.reviews ? '' : ' (token = exact)'}</div></div>
-      </div>
-      <p class="sub reveal d3" style="margin-top:16px">★ ${fmt(s.totalStars)} earned across your repositories.</p>
-    </section>`] : []),
-
-    `<section class="slide">
-      <p class="kicker reveal">Your rhythm</p>
-      <h2 class="reveal d1">${s.bestWeekday ? `${esc(s.bestWeekday.label)}s were yours` : 'A mysterious rhythm'}</h2>
-      <div class="reveal d2">
-        ${barRows(weekdayOrder, (w) => `<div class="bar-row"><span class="bar-name">${esc(w.label.slice(0, 3))}</span><span class="bar-track"><span class="bar-fill" style="--w:${((w.total / maxWeekday) * 100).toFixed(1)}%"></span></span><span class="bar-val">${fmtCompact(w.total)}</span></div>`)}
-      </div>
-      <p class="sub reveal d3">${s.weekendPercent}% of your commits landed on weekends.</p>
-    </section>`,
-
-    `<section class="slide">
-      <p class="kicker reveal">The details (private page)</p>
-      <h2 class="reveal d1">Files &amp; favourite words</h2>
-      <div class="list reveal d2">
-        ${s.topFiles.slice(0, 5).map((f) => `<div class="list-row"><span>${esc(f.path)}<div class="meta">${fmt(f.touches)} touches</div></span><span class="num">${fmtCompact(f.lines)} lines</span></div>`).join('') || '<p class="sub">No file data.</p>'}
-      </div>
-      ${s.favoriteWords.length ? `<div class="words reveal d3">${s.favoriteWords.slice(0, 6).map((w) => `<span class="word">${esc(w.word)} <span>×${fmt(w.count)}</span></span>`).join('')}</div>` : ''}
-      <p class="privacy-note reveal d3">This section stays on your machine. The share card below never includes file paths, repo names or commit messages.</p>
-    </section>`,
-
-    `<section class="slide">
-      <p class="kicker reveal">The places (private page)</p>
-      <h2 class="reveal d1">${fmt(s.repoStats.length)} repositories</h2>
-      <div class="list reveal d2">
-        ${s.repoStats.slice(0, 6).map((r) => `<div class="list-row"><span>${esc(r.name)}<div class="meta">${fmt(r.commits)} commits</div></span><span class="num">${fmtCompact(r.additions + r.deletions)} lines</span></div>`).join('') || '<p class="sub">No repositories found.</p>'}
-      </div>
-    </section>`,
-
-    `<section class="slide">
-      <p class="kicker reveal">And so the saga names you</p>
-      <div class="seal reveal d1" style="--pc:${esc(p.color)}">${esc(p.title.replace(/^The\s+/i, '').charAt(0) || 'S')}</div>
-      <h2 class="reveal d2" style="color:${esc(p.color)}">${esc(p.title)}</h2>
-      <p class="sub reveal d3">${esc(p.tagline)}</p>
-    </section>`,
-
-    `<section class="slide">
-      <p class="kicker reveal">Share card · privacy-safe</p>
-      <div class="share-card reveal d1">
-        <div style="letter-spacing:.3em;color:var(--gold);font-weight:800;font-size:.75rem">GIT SAGA · ${s.year}</div>
-        <h3>${fmt(s.totalCommits)} commits</h3>
-        <div class="persona" style="color:${esc(p.color)}">${esc(p.title)}</div>
-        <p class="sub" style="font-size:.95rem">${esc(p.tagline)}</p>
-        <div class="share-stats">
-          <div class="ss"><div class="v">${fmt(s.longestStreak)} days</div><div class="l">Longest streak</div></div>
-          <div class="ss"><div class="v">${fmt(s.activeDays)}</div><div class="l">Active days</div></div>
-          <div class="ss"><div class="v">${esc(s.languages[0]?.name || '—')}</div><div class="l">Top language</div></div>
-          <div class="ss"><div class="v">~${s.estimatedHours}h</div><div class="l">Focused time*</div></div>
-          <div class="ss"><div class="v">${esc(fmtHour(s.peakHour))}</div><div class="l">Peak hour</div></div>
-          <div class="ss"><div class="v">${s.nightPercent}%</div><div class="l">Night commits</div></div>
-        </div>
-        <div class="share-proj">
-          ${s.shareProjects.map((pr) => `<div class="bar-row"><span class="bar-name">${esc(pr.label)}</span><span class="bar-track"><span class="bar-fill" style="--w:${pr.sharePercent}%"></span></span><span class="bar-val">${pr.sharePercent}%</span></div>`).join('')}
-        </div>
-        <div class="handle" style="margin-top:14px">${esc(s.shareBasis || 'by lines changed')} · repo names hidden${s.user?.login ? ` · @${esc(s.user.login)}` : ''}</div>
-      </div>
-      <button class="btn reveal d2" id="dlCard" type="button">Download share card (PNG)</button>
-      <p class="privacy-note reveal d3">*Estimated from gaps between commits. This card hides repository names, file paths and commit messages — share the PNG, not this HTML file.</p>
-    </section>`,
-  ];
-
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>GitSaga ${s.year} — Your Year in Code</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Google+Sans+Code:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<style>${CSS}</style>
-</head>
-<body>
-<div class="progress" id="progress"></div>
-${slides.join('\n')}
-<div class="nav-hint">Scroll, tap the edges, or use arrow keys</div>
-<div class="nav-btns"><button id="prevBtn" aria-label="Previous">‹</button><button id="nextBtn" aria-label="Next">›</button></div>
-<script type="application/json" id="shareData">${JSON.stringify(shareData).replace(/</g, '\\u003c')}</script>
-<script>${CLIENT_JS}</script>
-</body>
-</html>`;
-}
-
 
 function printSummary(s) {
   const tty = process.stdout.isTTY;
